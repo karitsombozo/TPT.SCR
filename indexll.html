@@ -1,0 +1,88 @@
+// ตั้งค่า ID ของโฟลเดอร์ Google Drive สำหรับเก็บรูปถ่าย (นำ ID มาจาก URL ของโฟลเดอร์)
+const FOLDER_ID = "ใส่_GOOGLE_DRIVE_FOLDER_ID_ที่นี่"; 
+
+function doGet() {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('SCR Backstore - ระบบบันทึกข้อมูลการโหลดสินค้า')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// ฟังก์ชันบันทึกข้อมูลและอัปโหลดรูปภาพ
+function saveData(formObject) {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    const folder = FOLDER_ID !== "ใส่_GOOGLE_DRIVE_FOLDER_ID_ที่นี่" 
+                   ? DriveApp.getFolderById(FOLDER_ID) 
+                   : DriveApp.getRootFolder();
+    
+    const now = new Date();
+    const dateStr = Utilities.formatDate(now, "GMT+7", "yyyy-MM-dd");
+    const timeStr = Utilities.formatDate(now, "GMT+7", "HH:mm:ss");
+
+    // ฟังก์ชันย่อยสำหรับบันทึกรูป
+    function saveFile(fileData, fileNamePrefix) {
+      if (!fileData || fileData.size === 0) return "";
+      const fileName = `${fileNamePrefix}_${dateStr}_${now.getTime()}`;
+      const file = folder.createFile(fileData);
+      file.setName(fileName);
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      return file.getUrl();
+    }
+
+    const vehicleUrl = saveFile(formObject.vehiclePhoto, "CAR");
+    const docUrl = saveFile(formObject.docPhoto, "DOC");
+    const productUrl = saveFile(formObject.productPhoto, "PRODUCT");
+
+    // บันทึกลง Google Sheet
+    sheet.appendRow([
+      now,
+      dateStr,
+      timeStr,
+      formObject.shift,
+      formObject.carSeq,
+      formObject.supplier,
+      formObject.staffName,
+      vehicleUrl,
+      docUrl,
+      productUrl
+    ]);
+
+    return { success: true, message: "บันทึกข้อมูลเรียบร้อยแล้ว!" };
+  } catch (error) {
+    return { success: false, message: error.toString() };
+  }
+}
+
+// ฟังก์ชันดึงข้อมูลย้อนหลัง 3 เดือน
+function getHistoryData() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+
+  const threeMonthsAgo = new Date();
+  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+
+  const headers = data[0];
+  const rows = data.slice(1);
+
+  // กรองข้อมูลเฉพาะ 3 เดือนล่าสุด
+  const filtered = rows.filter(row => {
+    const rowDate = new Date(row[0]);
+    return rowDate >= threeMonthsAgo;
+  });
+
+  return filtered.reverse().map(row => ({
+    timestamp: row[0],
+    date: row[1],
+    time: row[2],
+    shift: row[3],
+    carSeq: row[4],
+    supplier: row[5],
+    staffName: row[6],
+    vehiclePhoto: row[7],
+    docPhoto: row[8],
+    productPhoto: row[9]
+  }));
+}
